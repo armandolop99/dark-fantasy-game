@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Dark Fantasy 3D PRO+</title>
+
+<style>
+body { margin:0; overflow:hidden; background:black; }
+
+/* UI PRO */
+#ui {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    color: white;
+    font-family: Arial;
+}
+
+#hpBar {
+    width: 200px;
+    height: 20px;
+    background: #300;
+    border: 2px solid white;
+}
+
+#hpFill {
+    height: 100%;
+    background: red;
+    width: 100%;
+}
+
+/* JOYSTICK */
+#joystick {
+    position: fixed;
+    bottom: 40px;
+    left: 40px;
+    width: 100px;
+    height: 100px;
+    background: rgba(255,255,255,0.1);
+    border-radius: 50%;
+}
+
+#stick {
+    width: 40px;
+    height: 40px;
+    background: white;
+    border-radius: 50%;
+    position: absolute;
+    left: 30px;
+    top: 30px;
+}
+
+/* BOTONES */
+#actions {
+    position: fixed;
+    bottom: 40px;
+    right: 40px;
+}
+
+button {
+    padding: 15px;
+    font-size: 20px;
+}
+</style>
+</head>
+<body>
+
+<div id="ui">
+    VIDA
+    <div id="hpBar"><div id="hpFill"></div></div>
+</div>
+
+<div id="joystick"><div id="stick"></div></div>
+
+<div id="actions">
+    <button onclick="attack()">⚔️</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128/examples/js/loaders/GLTFLoader.js"></script>
+
+<script>
+// ESCENA
+let scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x000000, 10, 100);
+
+// CÁMARA
+let camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+
+// RENDER
+let renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// LUCES DARK FANTASY
+let ambient = new THREE.AmbientLight(0x222222);
+scene.add(ambient);
+
+let moonLight = new THREE.DirectionalLight(0x9999ff, 1);
+moonLight.position.set(10,20,10);
+scene.add(moonLight);
+
+// SUELO
+let ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(200,200),
+    new THREE.MeshStandardMaterial({color:0x111111})
+);
+ground.rotation.x = -Math.PI/2;
+scene.add(ground);
+
+// 🌊 AGUA (shader simple)
+let water = new THREE.Mesh(
+    new THREE.PlaneGeometry(50,10),
+    new THREE.MeshStandardMaterial({
+        color:0x003366,
+        transparent:true,
+        opacity:0.6
+    })
+);
+water.rotation.x = -Math.PI/2;
+water.position.z = 10;
+scene.add(water);
+
+// LOADER
+let loader = new THREE.GLTFLoader();
+
+let player;
+let mixer;
+
+// 👤 MODELO JUGADOR REAL
+loader.load(
+    "https://threejs.org/examples/models/gltf/Soldier.glb",
+    (gltf)=>{
+        player = gltf.scene;
+        player.scale.set(1,1,1);
+        scene.add(player);
+
+        mixer = new THREE.AnimationMixer(player);
+        let action = mixer.clipAction(gltf.animations[0]);
+        action.play();
+    }
+);
+
+// 👹 ENEMIGOS
+let enemies = [];
+
+function spawnEnemy(){
+    loader.load(
+        "https://threejs.org/examples/models/gltf/RobotExpressive/RobotExpressive.glb",
+        (gltf)=>{
+            let enemy = gltf.scene;
+            enemy.position.set((Math.random()-0.5)*50,0,(Math.random()-0.5)*50);
+            enemy.scale.set(0.5,0.5,0.5);
+            enemy.hp = 30;
+
+            scene.add(enemy);
+            enemies.push(enemy);
+        }
+    );
+}
+
+for(let i=0;i<3;i++) spawnEnemy();
+
+// JOYSTICK
+let joystick = document.getElementById("joystick");
+let stick = document.getElementById("stick");
+
+let moveX=0, moveY=0;
+
+joystick.addEventListener("touchmove",(e)=>{
+    let rect = joystick.getBoundingClientRect();
+    let x = e.touches[0].clientX - rect.left - 50;
+    let y = e.touches[0].clientY - rect.top - 50;
+
+    let dist = Math.min(Math.sqrt(x*x+y*y),40);
+    let angle = Math.atan2(y,x);
+
+    moveX = Math.cos(angle)*(dist/40);
+    moveY = Math.sin(angle)*(dist/40);
+
+    stick.style.left = 30 + moveX*30 + "px";
+    stick.style.top = 30 + moveY*30 + "px";
+});
+
+joystick.addEventListener("touchend",()=>{
+    moveX=0; moveY=0;
+    stick.style.left="30px";
+    stick.style.top="30px";
+});
+
+// VIDA
+let playerHP = 100;
+
+// MOVIMIENTO
+function move(){
+    if(!player) return;
+
+    player.position.x += moveX * 0.2;
+    player.position.z += moveY * 0.2;
+}
+
+// IA
+function updateEnemies(){
+    enemies.forEach(e=>{
+        if(!player) return;
+
+        let dx = player.position.x - e.position.x;
+        let dz = player.position.z - e.position.z;
+        let dist = Math.sqrt(dx*dx+dz*dz);
+
+        if(dist<20){
+            e.position.x += dx*0.01;
+            e.position.z += dz*0.01;
+        }
+
+        if(dist<2){
+            if(Math.random()<0.02){
+                playerHP -= 1;
+            }
+        }
+    });
+}
+
+// ATAQUE
+function attack(){
+    enemies.forEach((e,i)=>{
+        let dx = player.position.x - e.position.x;
+        let dz = player.position.z - e.position.z;
+        let dist = Math.sqrt(dx*dx+dz*dz);
+
+        if(dist<3){
+            e.hp -= 10;
+            if(e.hp<=0){
+                scene.remove(e);
+                enemies.splice(i,1);
+            }
+        }
+    });
+}
+
+// CÁMARA
+function updateCamera(){
+    if(!player) return;
+
+    camera.position.x = player.position.x;
+    camera.position.z = player.position.z + 6;
+    camera.position.y = 4;
+
+    camera.lookAt(player.position);
+}
+
+// LOOP
+let clock = new THREE.Clock();
+
+function animate(){
+    requestAnimationFrame(animate);
+
+    let delta = clock.getDelta();
+
+    if(mixer) mixer.update(delta);
+
+    move();
+    updateEnemies();
+    updateCamera();
+
+    document.getElementById("hpFill").style.width = playerHP + "%";
+
+    renderer.render(scene,camera);
+}
+
+animate();
+</script>
+
+</body>
+</html>
